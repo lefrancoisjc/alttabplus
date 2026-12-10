@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using AltTabPlus.Diagnostics;
 using AltTabPlus.Native;
 
 namespace AltTabPlus.Windows;
@@ -9,16 +10,29 @@ internal static class VirtualDesktop
 
     private static readonly IVirtualDesktopManager? Manager = Create();
 
-    public static Guid CurrentId()
+    public static bool? IsOnCurrentDesktop(IntPtr hwnd)
     {
-        var foreground = NativeMethods.GetForegroundWindow();
-        var id = GetId(foreground);
-        if (id != Guid.Empty)
+        if (Manager is null || hwnd == IntPtr.Zero)
         {
-            return id;
+            return null;
         }
 
-        return Guid.Empty;
+        try
+        {
+            var hr = Manager.IsWindowOnCurrentVirtualDesktop(hwnd, out var onCurrent);
+            if (hr == 0)
+            {
+                return onCurrent != 0;
+            }
+
+            Log.Write($"VirtualDesktop: IsWindowOnCurrentVirtualDesktop hwnd=0x{hwnd:X} hr=0x{hr:X8}; using DWM cloak fallback");
+        }
+        catch (COMException ex)
+        {
+            Log.Write($"VirtualDesktop: IsWindowOnCurrentVirtualDesktop hwnd=0x{hwnd:X} failed: {ex.Message}; using DWM cloak fallback");
+        }
+
+        return null;
     }
 
     public static Guid GetId(IntPtr hwnd)
@@ -31,12 +45,19 @@ internal static class VirtualDesktop
         try
         {
             var hr = Manager.GetWindowDesktopId(hwnd, out var id);
-            return hr == 0 ? id : Guid.Empty;
+            if (hr == 0)
+            {
+                return id;
+            }
+
+            Log.Write($"VirtualDesktop: GetWindowDesktopId hwnd=0x{hwnd:X} hr=0x{hr:X8}");
         }
-        catch
+        catch (COMException ex)
         {
-            return Guid.Empty;
+            Log.Write($"VirtualDesktop: GetWindowDesktopId hwnd=0x{hwnd:X} failed: {ex.Message}");
         }
+
+        return Guid.Empty;
     }
 
     public static bool IsCloaked(IntPtr hwnd, out int flags)
@@ -49,12 +70,18 @@ internal static class VirtualDesktop
 
     public static Guid Bucket(Guid desktopId, bool onOtherDesktop)
     {
+        // Current windows, including pinned windows, share one grouping bucket.
+        if (!onOtherDesktop)
+        {
+            return Guid.Empty;
+        }
+
         if (desktopId != Guid.Empty)
         {
             return desktopId;
         }
 
-        return onOtherDesktop ? UnknownOther : Guid.Empty;
+        return UnknownOther;
     }
 
     private static IVirtualDesktopManager? Create()
@@ -63,8 +90,9 @@ internal static class VirtualDesktop
         {
             return (IVirtualDesktopManager)new CVirtualDesktopManager();
         }
-        catch
+        catch (Exception ex) when (ex is COMException or InvalidCastException)
         {
+            Log.Write($"VirtualDesktop: manager unavailable: {ex.Message}; using DWM cloak fallback");
             return null;
         }
     }

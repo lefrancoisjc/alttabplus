@@ -98,6 +98,7 @@ internal static class NativeMethods
     public const int WS_EX_TOOLWINDOW = 0x00000080;
     public const int WS_EX_NOACTIVATE = 0x08000000;
     public const uint GW_OWNER = 4;
+    public const uint MONITOR_DEFAULTTONULL = 0;
     public const uint MONITOR_DEFAULTTONEAREST = 2;
     public const int DWMWA_CLOAKED = 14;
     public const int DWM_CLOAKED_APP = 0x00000001;

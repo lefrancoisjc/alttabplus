@@ -29,6 +29,8 @@ internal sealed class AppHost : ApplicationContext
     private readonly NotifyIcon _tray;
     private readonly HotCornerWatcher _hotCorners;
     private SwitcherOverlayForm? _overlay;
+    private MultiMonitorSwitcher? _multiOverlay;
+    private bool _excludeOtherDesktopsForSwitcher;
     private System.Windows.Forms.Timer? _refreshTimer;
 
     public AppHost()
@@ -39,14 +41,38 @@ internal sealed class AppHost : ApplicationContext
 
         _hook = new KeyboardHook { ReplaceAltTab = _settings.ReplaceAltTab };
         _hook.SwitcherOpenRequested += OpenSwitcher;
-        _hook.StepRequested += reverse => _overlay?.Step(reverse);
-        _hook.MoveRequested += (dx, dy) => _overlay?.MoveSelection(dx, dy);
+        _hook.StepRequested += reverse =>
+        {
+            if (_multiOverlay is not null) _multiOverlay.Step(reverse);
+            else _overlay?.Step(reverse);
+        };
+        _hook.MoveRequested += (dx, dy) =>
+        {
+            if (_multiOverlay is not null) _multiOverlay.MoveSelection(dx, dy);
+            else _overlay?.MoveSelection(dx, dy);
+        };
         _hook.SwitcherCommitRequested += CommitSwitcher;
         _hook.BackRequested += OnBack;
-        _hook.ExpandRequested += () => _overlay?.ExpandSelected();
-        _hook.CloseRequested += () => _overlay?.CloseSelected();
-        _hook.FilterCharRequested += ch => _overlay?.AppendFilter(ch);
-        _hook.FilterBackspaceRequested += () => _overlay?.BackspaceFilter();
+        _hook.ExpandRequested += () =>
+        {
+            if (_multiOverlay is not null) _multiOverlay.NextMonitor();
+            else _overlay?.ExpandSelected();
+        };
+        _hook.CloseRequested += () =>
+        {
+            if (_multiOverlay is not null) _multiOverlay.CloseSelected();
+            else _overlay?.CloseSelected();
+        };
+        _hook.FilterCharRequested += ch =>
+        {
+            if (_multiOverlay is not null) _multiOverlay.AppendFilter(ch);
+            else _overlay?.AppendFilter(ch);
+        };
+        _hook.FilterBackspaceRequested += () =>
+        {
+            if (_multiOverlay is not null) _multiOverlay.BackspaceFilter();
+            else _overlay?.BackspaceFilter();
+        };
         _hook.SameAppCycleRequested += CycleSameApp;
 
         _settingsForm = new SettingsForm(_settings, _icon);
@@ -63,7 +89,7 @@ internal sealed class AppHost : ApplicationContext
 
         _hotCorners = new HotCornerWatcher
         {
-            ShouldIgnore = () => _overlay is { Visible: true },
+            ShouldIgnore = () => _overlay is { Visible: true } || _multiOverlay is { Visible: true },
         };
         _hotCorners.SwitcherRequested += OpenFromHotCorner;
 
@@ -103,16 +129,22 @@ internal sealed class AppHost : ApplicationContext
 
     private void OpenFromHotCorner()
     {
-        OpenSwitcher();
-        if (_overlay is not null)
+        OpenSwitcher("hot-corner");
+        if (_overlay is not null || _multiOverlay is not null)
         {
             _hook.NotifyOpened();
         }
     }
 
-    private void OpenSwitcher()
+    private void OpenSwitcher(string source)
     {
-        var targets = BuildSwitcherTargets();
+        var foreground = NativeMethods.GetForegroundWindow();
+        Log.Write($"Program: request source={source} foreground=0x{foreground:X} "
+            + $"foregroundDesktop={VirtualDesktop.GetId(foreground):N} replaceAltTab={_settings.ReplaceAltTab}");
+        _excludeOtherDesktopsForSwitcher = false;
+        var screens = Screen.AllScreens;
+        var useMultipleMonitors = _settings.MultiMonitorSwitcher && !_settings.CurrentMonitorOnly && screens.Length > 1;
+        var targets = BuildSwitcherTargets(useMultipleMonitors);
         Log.Write($"Program: open — {targets.Count} tiles");
         if (targets.Count == 0)
         {
@@ -121,6 +153,28 @@ internal sealed class AppHost : ApplicationContext
         }
 
         _overlay?.Close();
+        _overlay = null;
+        _multiOverlay?.Dispose();
+        _multiOverlay = null;
+        if (useMultipleMonitors)
+        {
+            var monitors = GetMonitors(screens);
+            var handles = monitors.Select(m => m.Handle).ToHashSet();
+            if (targets.All(t => handles.Contains(t.Windows[0].MonitorHandle)))
+            {
+                NativeMethods.GetCursorPos(out var point);
+                var activeMonitor = NativeMethods.MonitorFromPoint(point, NativeMethods.MONITOR_DEFAULTTONEAREST);
+                _multiOverlay = new MultiMonitorSwitcher(monitors, targets, activeMonitor, foreground);
+                _multiOverlay.TileActivated += CommitSwitcher;
+                _multiOverlay.CloseRequested += ScheduleRefresh;
+                _multiOverlay.Show();
+                return;
+            }
+
+            Log.Write("Program: a window monitor is unavailable; using one switcher");
+            _tray.ShowBalloonTip(5000, "AltTabPlus", Loc.MonitorUnavailable, ToolTipIcon.Warning);
+        }
+
         _overlay = new SwitcherOverlayForm(targets);
         _overlay.TileActivated += CommitSwitcher;
         _overlay.CloseRequested += ScheduleRefresh;
@@ -129,7 +183,7 @@ internal sealed class AppHost : ApplicationContext
 
     private void OnBack()
     {
-        if (_overlay?.TryBack() == true)
+        if ((_multiOverlay?.TryBack() ?? _overlay?.TryBack()) == true)
         {
             return;
         }
@@ -139,6 +193,12 @@ internal sealed class AppHost : ApplicationContext
 
     private void CycleSameApp(bool reverse)
     {
+        if (_multiOverlay is not null)
+        {
+            _multiOverlay.StepSameApp(reverse);
+            return;
+        }
+
         if (_overlay is not null)
         {
             _overlay.StepSameApp(reverse);
@@ -164,19 +224,27 @@ internal sealed class AppHost : ApplicationContext
         ForegroundActivator.ActivateMany(new[] { next.Handle });
     }
 
-    private void CommitSwitcher()
+    private void CommitSwitcher() => CommitSwitcher(null);
+
+    private void CommitSwitcher(SwitchTarget? target)
     {
         var current = _overlay;
+        var multi = _multiOverlay;
         _overlay = null;
+        _multiOverlay = null;
         _hook.NotifyClosed();
-        current?.Commit();
+        current?.Commit(target);
+        multi?.Commit(target);
         current?.Close();
+        multi?.Dispose();
     }
 
     private void CancelSwitcher()
     {
         _overlay?.Close();
+        _multiOverlay?.Dispose();
         _overlay = null;
+        _multiOverlay = null;
         _hook.NotifyClosed();
     }
 
@@ -195,24 +263,64 @@ internal sealed class AppHost : ApplicationContext
 
     private void RefreshOverlay()
     {
-        if (_overlay is null)
+        if (_overlay is null && _multiOverlay is null)
         {
             return;
         }
 
-        var targets = BuildSwitcherTargets();
+        var targets = BuildSwitcherTargets(_multiOverlay is not null);
         if (targets.Count == 0)
         {
             CancelSwitcher();
             return;
         }
 
-        _overlay.Reload(targets);
+        if (_multiOverlay is not null)
+        {
+            if (!_multiOverlay.CanDisplay(GetMonitors(Screen.AllScreens), targets))
+            {
+                Log.Write("Program: monitor configuration changed while the switcher was open");
+                _tray.ShowBalloonTip(5000, "AltTabPlus", Loc.MonitorConfigurationChanged, ToolTipIcon.Warning);
+                CancelSwitcher();
+                return;
+            }
+
+            _multiOverlay.Reload(targets);
+        }
+        else
+        {
+            _overlay?.Reload(targets);
+        }
     }
 
-    private List<SwitchTarget> BuildSwitcherTargets()
+    private static MultiMonitorSwitcher.Monitor[] GetMonitors(IEnumerable<Screen> screens) =>
+        screens.Select(screen =>
+        {
+            var bounds = screen.Bounds;
+            var point = new NativeMethods.POINT { X = bounds.Left + bounds.Width / 2, Y = bounds.Top + bounds.Height / 2 };
+            return new MultiMonitorSwitcher.Monitor(
+                NativeMethods.MonitorFromPoint(point, NativeMethods.MONITOR_DEFAULTTONEAREST), screen.WorkingArea);
+        }).ToArray();
+
+    private List<SwitchTarget> BuildSwitcherTargets(bool multiMonitor = false)
     {
-        var windows = WindowEnumerator.GetAltTabWindows(CreateQuery());
+        var query = CreateQuery();
+        Log.Write($"Program: query includeOther={query.IncludeOtherDesktops} includeHidden={query.IncludeHidden} "
+            + $"currentMonitorOnly={query.CurrentMonitorOnly} monitor=0x{query.Monitor:X}");
+        var windows = WindowEnumerator.GetAltTabWindows(query);
+        if (multiMonitor && !_excludeOtherDesktopsForSwitcher
+            && OtherDesktopLocationUnavailable(windows,
+                hwnd => NativeMethods.MonitorFromWindow(hwnd, NativeMethods.MONITOR_DEFAULTTONULL)))
+        {
+            _excludeOtherDesktopsForSwitcher = true;
+            Log.Write("Program: other-desktop window location unavailable; excluding other desktops for this switcher");
+            _tray.ShowBalloonTip(5000, "AltTabPlus", Loc.OtherDesktopMonitorUnknown, ToolTipIcon.Warning);
+        }
+
+        if (multiMonitor && _excludeOtherDesktopsForSwitcher)
+        {
+            windows = windows.Where(w => !w.IsOnOtherDesktop).ToList();
+        }
         var other = windows.Count(w => w.IsOnOtherDesktop);
         Log.Write($"Program: enum {windows.Count} windows ({other} other desktop, includeOther={_settings.ShowOtherDesktops})");
         var groups = SnapGroupDetector.DetectGroups(windows);
@@ -224,6 +332,11 @@ internal sealed class AppHost : ApplicationContext
             .Select(w => new SwitchTarget { IsGroup = false, Windows = new List<WindowInfo> { w } }));
         return targets.OrderBy(t => t.Windows.Min(w => w.ZOrder)).ToList();
     }
+
+    internal static bool OtherDesktopLocationUnavailable(
+        IEnumerable<WindowInfo> windows, Func<IntPtr, IntPtr> monitorFromWindow) =>
+        windows.Any(window => window.IsOnOtherDesktop
+            && (window.DesktopId == VirtualDesktop.UnknownOther || monitorFromWindow(window.Handle) == IntPtr.Zero));
 
     private WindowQuery CreateQuery()
     {
@@ -253,6 +366,7 @@ internal sealed class AppHost : ApplicationContext
         {
             _refreshTimer?.Dispose();
             _overlay?.Close();
+            _multiOverlay?.Dispose();
             _tray.Visible = false;
             _tray.Dispose();
             _settingsForm.Dispose();

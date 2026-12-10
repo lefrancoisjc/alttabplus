@@ -11,6 +11,7 @@ internal sealed class SettingsToggle : Control
     public SettingsToggle()
     {
         DoubleBuffered = true;
+        ResizeRedraw = true;
         Height = 64;
         Cursor = Cursors.Hand;
         TabStop = true;

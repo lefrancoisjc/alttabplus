@@ -58,6 +58,21 @@ internal static class Loc
         "Include windows from other virtual desktops",
         "Inclure les fenêtres des autres bureaux virtuels");
 
+    public static string MultiMonitor => L("One switcher per monitor", "Un switcher par écran");
+    public static string MultiMonitorHint => L(
+        "Space changes monitor; Down expands groups",
+        "Espace change d'écran ; Bas déplie les groupes");
+    public static string OtherDesktopMonitorUnknown => L(
+        "A window on another desktop has no identifiable monitor. Other desktops are excluded for this switcher.",
+        "L'écran d'une fenêtre d'un autre bureau est inconnu. Les autres bureaux sont exclus de ce switcher.");
+    public static string MonitorUnavailable => L(
+        "A window's monitor is unavailable. Showing all windows in one switcher.",
+        "L'écran d'une fenêtre est indisponible. Toutes les fenêtres sont affichées dans un seul switcher.");
+    public static string MonitorConfigurationChanged => L(
+        "The monitor configuration changed. Reopen the switcher.",
+        "La configuration des écrans a changé. Rouvre le switcher.");
+    public static string NoWindows => L("No matching windows", "Aucune fenêtre correspondante");
+
     public static string LaunchOnStartup => L("Launch at startup", "Lancer au démarrage");
     public static string LaunchOnStartupHint => L(
         "Open AltTabPlus when you sign in to Windows",
@@ -65,8 +80,8 @@ internal static class Loc
 
     public static string TaskbarButton => L("Taskbar button", "Barre des tâches");
     public static string TaskbarButtonHint => L(
-        "Keep a button to reopen these settings",
-        "Garder un bouton pour rouvrir ces réglages");
+        "Show a button when AltTabPlus starts",
+        "Afficher un bouton au démarrage d'AltTabPlus");
 
     public static string Dwell => L("Delay", "Délai");
     public static string IgnorePlaceholder => L("e.g. spotify", "ex. spotify");
@@ -77,8 +92,8 @@ internal static class Loc
 
     public static string AlternateHotkey => L("Alternate shortcut", "Raccourci alternatif");
     public static string AlternateHotkeyHint => L(
-        "Opens the switcher without Alt. Space expands a group.",
-        "Ouvre le switcher sans Alt. Espace déplie un groupe.");
+        "Opens the switcher without Alt. Down expands a group.",
+        "Ouvre le switcher sans Alt. Bas déplie un groupe.");
 
     public static string OverlayHints => L(
         "Type to filter · Delete closes · Alt+` cycles the app",
@@ -105,9 +120,10 @@ internal static class Loc
     public static string WindowsCount(int count) => L($"{count} windows", $"{count} fenêtres");
     public static string OtherDesktop => L("other desktop", "autre bureau");
 
-    public static string GroupBack => L("Group  ·  Esc to go back", "Groupe  ·  Échap pour revenir");
+    public static string GroupBack => L("Group  ·  ↑ / Esc to go back", "Groupe  ·  ↑ / Échap pour revenir");
     public static string GroupBackFilter(string filter) =>
-        L($"Group  ·  {filter}  ·  Esc to go back", $"Groupe  ·  {filter}  ·  Échap pour revenir");
+        L($"Group  ·  {filter}  ·  ↑ / Esc to go back", $"Groupe  ·  {filter}  ·  ↑ / Échap pour revenir");
     public static string FilterBanner(string filter) => L($"Filter  ·  {filter}", $"Filtre  ·  {filter}");
     public static string ExpandHint => L("Expand  ·  Space or ↓", "Déplier  ·  Espace ou ↓");
+    public static string ExpandHintMultiMonitor => L("Expand  ·  ↓", "Déplier  ·  ↓");
 }
