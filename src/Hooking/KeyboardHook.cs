@@ -19,7 +19,7 @@ internal sealed class KeyboardHook : IDisposable
 
     public bool ReplaceAltTab { get; set; } = true;
 
-    public event Action? SwitcherOpenRequested;
+    public event Action<string>? SwitcherOpenRequested;
     public event Action<bool>? StepRequested;
     public event Action<int, int>? MoveRequested;
     public event Action? SwitcherCommitRequested;
@@ -85,7 +85,7 @@ internal sealed class KeyboardHook : IDisposable
         {
             _switcherActive = true;
             _commitOnAltRelease = false;
-            SwitcherOpenRequested?.Invoke();
+            SwitcherOpenRequested?.Invoke("custom-hotkey");
         }
         else
         {
@@ -146,7 +146,7 @@ internal sealed class KeyboardHook : IDisposable
             {
                 _switcherActive = true;
                 _commitOnAltRelease = true;
-                SwitcherOpenRequested?.Invoke();
+                SwitcherOpenRequested?.Invoke("alt-tab");
             }
             else
             {

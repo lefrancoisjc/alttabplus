@@ -1,3 +1,4 @@
+using AltTabPlus.Diagnostics;
 using AltTabPlus.I18n;
 using AltTabPlus.Native;
 using AltTabPlus.Settings;
@@ -11,6 +12,7 @@ internal sealed class SettingsForm : Form
     private readonly SettingsToggle _showHidden;
     private readonly SettingsToggle _currentMonitor;
     private readonly SettingsToggle _otherDesktops;
+    private readonly SettingsToggle _multiMonitor;
     private readonly SettingsToggle _launchOnStartup;
     private readonly SettingsToggle _showTaskbar;
     private readonly HotCornersPicker _hotCorners;
@@ -21,7 +23,9 @@ internal sealed class SettingsForm : Form
     private readonly Label _hotkeyValue;
     private readonly Button _captureButton;
     private readonly Button _clearButton;
+    private readonly TableLayoutPanel _content;
     private bool _capturing;
+    private bool _boundsRestored;
 
     public event Action? SettingsChanged;
 
@@ -31,39 +35,55 @@ internal sealed class SettingsForm : Form
 
         Text = "AltTabPlus";
         Icon = icon;
-        FormBorderStyle = FormBorderStyle.FixedSingle;
-        MaximizeBox = false;
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        FormBorderStyle = FormBorderStyle.Sizable;
+        MaximizeBox = true;
         MinimizeBox = true;
         ShowInTaskbar = true;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(456, 700);
+        ClientSize = new Size(480, 700);
+        MinimumSize = SizeFromClientSize(new Size(480, 360));
         AutoScroll = true;
         BackColor = OverlayTheme.Backdrop;
         ForeColor = OverlayTheme.Caption;
         Font = new Font("Segoe UI", 9.5f);
         KeyPreview = true;
 
-        Controls.Add(new Label
+        _content = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            Padding = new Padding(24, 18, 24, 24),
+            Margin = Padding.Empty,
+        };
+        _content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        Controls.Add(_content);
+
+        _content.Controls.Add(new Label
         {
             Text = Loc.SettingsTitle,
             Font = new Font("Segoe UI Semibold", 20f),
             ForeColor = OverlayTheme.Caption,
             AutoSize = true,
-            Location = new Point(24, 18),
+            Margin = new Padding(0, 0, 0, 6),
         });
-        Controls.Add(new Label
+        _content.Controls.Add(new Label
         {
             Text = Loc.SettingsSubtitle,
             Font = new Font("Segoe UI", 9f),
             ForeColor = OverlayTheme.CaptionMuted,
             AutoSize = true,
-            Location = new Point(26, 54),
+            Margin = new Padding(2, 0, 0, 4),
         });
 
         _replaceAltTab = MakeToggle(Loc.ReplaceAltTab, Loc.ReplaceAltTabHint, settings.ReplaceAltTab);
         _showHidden = MakeToggle(Loc.HiddenWindows, Loc.HiddenWindowsHint, settings.ShowHiddenWindows);
         _currentMonitor = MakeToggle(Loc.CurrentMonitor, Loc.CurrentMonitorHint, settings.CurrentMonitorOnly);
         _otherDesktops = MakeToggle(Loc.OtherDesktops, Loc.OtherDesktopsHint, settings.ShowOtherDesktops);
+        _multiMonitor = MakeToggle(Loc.MultiMonitor, Loc.MultiMonitorHint, settings.MultiMonitorSwitcher);
         _launchOnStartup = MakeToggle(Loc.LaunchOnStartup, Loc.LaunchOnStartupHint, settings.LaunchOnStartup);
         _showTaskbar = MakeToggle(Loc.TaskbarButton, Loc.TaskbarButtonHint, settings.ShowTaskbarButton);
 
@@ -74,6 +94,7 @@ internal sealed class SettingsForm : Form
             BottomLeft = settings.HotCornerBottomLeft,
             BottomRight = settings.HotCornerBottomRight,
             Width = 408,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
         };
 
         _dwell = new TrackBar
@@ -85,6 +106,7 @@ internal sealed class SettingsForm : Form
             Width = 220,
             Location = new Point(16, 196),
             BackColor = OverlayTheme.Card,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
         };
         _dwellValue = new Label
         {
@@ -93,12 +115,14 @@ internal sealed class SettingsForm : Form
             ForeColor = OverlayTheme.CaptionMuted,
             BackColor = OverlayTheme.Card,
             Text = DwellText(_dwell.Value),
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
         };
 
         _ignored = new ListBox
         {
             Location = new Point(16, 16),
-            Size = new Size(280, 88),
+            Size = new Size(376, 88),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             BackColor = OverlayTheme.Field,
             ForeColor = OverlayTheme.Caption,
             BorderStyle = BorderStyle.None,
@@ -116,20 +140,20 @@ internal sealed class SettingsForm : Form
             ForeColor = OverlayTheme.Caption,
             BorderStyle = BorderStyle.FixedSingle,
             PlaceholderText = Loc.IgnorePlaceholder,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
         };
 
-        var y = 80;
-        y = AddSection(Loc.SectionSwitcher, y, MakeCard(_replaceAltTab, _showHidden, _currentMonitor, _otherDesktops));
-        y = AddSection(Loc.SectionHotkey, y, MakeHotkeyCard(out _hotkeyValue, out _captureButton, out _clearButton));
-        y = AddSection(Loc.SectionHotCorners, y, MakeCornersCard());
-        y = AddSection(Loc.SectionIgnored, y, MakeIgnoreCard());
-        y = AddSection(Loc.SectionSystem, y, MakeCard(_launchOnStartup, _showTaskbar));
-        AutoScrollMinSize = new Size(0, y + 24);
+        AddSection(Loc.SectionSwitcher, MakeCard(_replaceAltTab, _showHidden, _currentMonitor, _otherDesktops, _multiMonitor));
+        AddSection(Loc.SectionHotkey, MakeHotkeyCard(out _hotkeyValue, out _captureButton, out _clearButton));
+        AddSection(Loc.SectionHotCorners, MakeCornersCard());
+        AddSection(Loc.SectionIgnored, MakeIgnoreCard());
+        AddSection(Loc.SectionSystem, MakeCard(_launchOnStartup, _showTaskbar));
 
         _replaceAltTab.CheckedChanged += (_, _) => Persist();
         _showHidden.CheckedChanged += (_, _) => Persist();
         _currentMonitor.CheckedChanged += (_, _) => Persist();
         _otherDesktops.CheckedChanged += (_, _) => Persist();
+        _multiMonitor.CheckedChanged += (_, _) => Persist();
         _launchOnStartup.CheckedChanged += (_, _) => Persist();
         _showTaskbar.CheckedChanged += (_, _) => Persist();
         _hotCorners.ActionsChanged += (_, _) => Persist();
@@ -147,19 +171,49 @@ internal sealed class SettingsForm : Form
         OverlayTheme.ApplyWindowChrome(Handle);
     }
 
-    protected override void OnFormClosing(FormClosingEventArgs e)
+    protected override void OnLoad(EventArgs e)
     {
-        if (e.CloseReason == CloseReason.UserClosing)
+        base.OnLoad(e);
+        if (!_boundsRestored && _settings.SettingsWindowBounds is Rectangle saved)
         {
-            e.Cancel = true;
-            if (_settings.ShowTaskbarButton)
+            if (saved.Width > 0 && saved.Height > 0)
             {
-                WindowState = FormWindowState.Minimized;
+                var workArea = Screen.FromRectangle(saved).WorkingArea;
+                StartPosition = FormStartPosition.Manual;
+                Bounds = FitWindowBounds(saved, workArea, MinimumSize);
             }
             else
             {
-                Hide();
+                Log.Write($"SettingsForm: ignoring invalid saved bounds {saved}");
             }
+        }
+
+        _boundsRestored = true;
+    }
+
+    internal static Rectangle FitWindowBounds(Rectangle saved, Rectangle workArea, Size minimum)
+    {
+        var width = Math.Clamp(saved.Width, Math.Min(minimum.Width, workArea.Width), workArea.Width);
+        var height = Math.Clamp(saved.Height, Math.Min(minimum.Height, workArea.Height), workArea.Height);
+        return new Rectangle(
+            Math.Clamp(saved.X, workArea.Left, workArea.Right - width),
+            Math.Clamp(saved.Y, workArea.Top, workArea.Bottom - height),
+            width, height);
+    }
+
+    protected override void OnResizeEnd(EventArgs e)
+    {
+        base.OnResizeEnd(e);
+        SaveWindowBounds();
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        SaveWindowBounds();
+        if (e.CloseReason == CloseReason.UserClosing)
+        {
+            e.Cancel = true;
+            Hide();
         }
 
         base.OnFormClosing(e);
@@ -175,7 +229,8 @@ internal sealed class SettingsForm : Form
 
     public void ApplyTaskbarPresence()
     {
-        ShowInTaskbar = _settings.ShowTaskbarButton;
+        ShowInTaskbar = _settings.ShowTaskbarButton
+            || (Visible && WindowState != FormWindowState.Minimized);
         if (_settings.ShowTaskbarButton)
         {
             if (!Visible)
@@ -190,12 +245,12 @@ internal sealed class SettingsForm : Form
         }
     }
 
-    private int AddSection(string title, int top, Control card)
+    private void AddSection(string title, Control card)
     {
-        Controls.Add(SectionLabel(title, top));
-        card.Location = new Point(24, top + 8);
-        Controls.Add(card);
-        return card.Bottom + 16;
+        _content.Controls.Add(SectionLabel(title));
+        card.Dock = DockStyle.Top;
+        card.Margin = Padding.Empty;
+        _content.Controls.Add(card);
     }
 
     private Panel MakeCard(params Control[] rows)
@@ -205,6 +260,7 @@ internal sealed class SettingsForm : Form
         {
             rows[i].Location = new Point(0, i * 64);
             rows[i].Width = card.Width;
+            rows[i].Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             card.Controls.Add(rows[i]);
         }
 
@@ -300,6 +356,7 @@ internal sealed class SettingsForm : Form
             Size = new Size(220, 34),
             TextAlign = ContentAlignment.MiddleLeft,
             Padding = new Padding(12, 0, 12, 0),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
         };
 
         captureButton = MakeButton(Loc.Change, new Point(246, 68), 76);
@@ -322,13 +379,13 @@ internal sealed class SettingsForm : Form
         return card;
     }
 
-    private static Label SectionLabel(string text, int top) => new()
+    private static Label SectionLabel(string text) => new()
     {
         Text = text.ToUpperInvariant(),
         Font = new Font("Segoe UI Semibold", 8f),
         ForeColor = OverlayTheme.CaptionMuted,
         AutoSize = true,
-        Location = new Point(28, top),
+        Margin = new Padding(4, 16, 0, 8),
     };
 
     private static SettingsToggle MakeToggle(string title, string description, bool isChecked) => new()
@@ -350,9 +407,35 @@ internal sealed class SettingsForm : Form
         Font = new Font("Segoe UI Semibold", 8.5f),
         FlatAppearance = { BorderColor = OverlayTheme.IdleRing, BorderSize = 1 },
         Cursor = Cursors.Hand,
+        Anchor = AnchorStyles.Top | AnchorStyles.Right,
     };
 
     private static string DwellText(int ms) => $"{ms} ms";
+
+    private void SaveWindowBounds()
+    {
+        if (!_boundsRestored || IsDisposed)
+        {
+            return;
+        }
+
+        var bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        if (_settings.SettingsWindowBounds != bounds)
+        {
+            _settings.SettingsWindowBounds = bounds;
+            _settings.Save();
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            SaveWindowBounds();
+        }
+
+        base.Dispose(disposing);
+    }
 
     private void BeginCapture()
     {
@@ -427,6 +510,7 @@ internal sealed class SettingsForm : Form
         _settings.ShowHiddenWindows = _showHidden.Checked;
         _settings.CurrentMonitorOnly = _currentMonitor.Checked;
         _settings.ShowOtherDesktops = _otherDesktops.Checked;
+        _settings.MultiMonitorSwitcher = _multiMonitor.Checked;
         _settings.LaunchOnStartup = _launchOnStartup.Checked;
         _settings.ShowTaskbarButton = _showTaskbar.Checked;
         _settings.HotCornerTopLeft = _hotCorners.TopLeft;
@@ -460,6 +544,7 @@ internal sealed class SettingsForm : Form
         {
             BackColor = OverlayTheme.Card;
             DoubleBuffered = true;
+            ResizeRedraw = true;
         }
 
         protected override void OnSizeChanged(EventArgs e)

@@ -11,6 +11,7 @@ internal sealed class HotCornersPicker : Control
     public HotCornersPicker()
     {
         DoubleBuffered = true;
+        ResizeRedraw = true;
         Height = 188;
         TabStop = false;
     }

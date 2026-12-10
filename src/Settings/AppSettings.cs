@@ -15,10 +15,12 @@ internal sealed class AppSettings
     public bool ShowHiddenWindows { get; set; } = true;
     public bool CurrentMonitorOnly { get; set; }
     public bool ShowOtherDesktops { get; set; }
+    public bool MultiMonitorSwitcher { get; set; }
     public List<string> IgnoredProcesses { get; set; } = new();
     public int HotCornerDwellMs { get; set; } = 90;
     public bool LaunchOnStartup { get; set; }
     public bool ShowTaskbarButton { get; set; } = true;
+    public System.Drawing.Rectangle? SettingsWindowBounds { get; set; }
     public int HotkeyModifiers { get; set; }
     public int HotkeyKey { get; set; }
     public HotCornerAction HotCornerTopLeft { get; set; }

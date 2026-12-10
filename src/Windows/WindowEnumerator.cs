@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
+using AltTabPlus.Diagnostics;
 using AltTabPlus.Native;
 
 namespace AltTabPlus.Windows;
@@ -25,13 +26,11 @@ internal static class WindowEnumerator
     {
         query ??= new WindowQuery();
         var result = new List<WindowInfo>();
-        var selfPid = (uint)Environment.ProcessId;
         var zOrder = 0;
-        var currentDesktop = VirtualDesktop.CurrentId();
 
         NativeMethods.EnumWindows((hWnd, _) =>
         {
-            if (!IsAltTabWindow(hWnd, selfPid, query, currentDesktop, out var title, out var desktopId, out var onOther))
+            if (!IsAltTabWindow(hWnd, query, out var title, out var desktopId, out var onOther))
             {
                 return true;
             }
@@ -63,41 +62,16 @@ internal static class WindowEnumerator
 
     private static bool IsAltTabWindow(
         IntPtr hWnd,
-        uint selfPid,
         WindowQuery query,
-        Guid currentDesktop,
         out string title,
         out Guid desktopId,
         out bool onOtherDesktop)
     {
         title = string.Empty;
-        desktopId = VirtualDesktop.GetId(hWnd);
-        var cloaked = VirtualDesktop.IsCloaked(hWnd, out var cloakFlags);
-        onOtherDesktop = desktopId != Guid.Empty
-            && currentDesktop != Guid.Empty
-            && desktopId != currentDesktop;
+        desktopId = Guid.Empty;
+        onOtherDesktop = false;
 
-        if (!onOtherDesktop && cloaked && query.IncludeOtherDesktops)
-        {
-            var shellCloak = (cloakFlags & NativeMethods.DWM_CLOAKED_SHELL) != 0;
-            if (shellCloak || desktopId == Guid.Empty)
-            {
-                onOtherDesktop = true;
-                if (desktopId == Guid.Empty)
-                {
-                    desktopId = VirtualDesktop.UnknownOther;
-                }
-            }
-        }
-
-        if (onOtherDesktop)
-        {
-            if (!query.IncludeOtherDesktops)
-            {
-                return false;
-            }
-        }
-        else if (!NativeMethods.IsWindowVisible(hWnd) || cloaked)
+        if (!NativeMethods.IsWindowVisible(hWnd))
         {
             return false;
         }
@@ -119,11 +93,6 @@ internal static class WindowEnumerator
         }
 
         NativeMethods.GetWindowThreadProcessId(hWnd, out var pid);
-        if (pid == selfPid)
-        {
-            return false;
-        }
-
         if (query.CurrentMonitorOnly
             && query.Monitor != IntPtr.Zero
             && NativeMethods.MonitorFromWindow(hWnd, NativeMethods.MONITOR_DEFAULTTONEAREST) != query.Monitor)
@@ -138,7 +107,27 @@ internal static class WindowEnumerator
         }
 
         title = GetTitle(hWnd);
-        return !string.IsNullOrWhiteSpace(title);
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return false;
+        }
+
+        desktopId = VirtualDesktop.GetId(hWnd);
+        var onCurrent = VirtualDesktop.IsOnCurrentDesktop(hWnd);
+        var cloaked = VirtualDesktop.IsCloaked(hWnd, out var cloakFlags);
+        var shellCloak = (cloakFlags & NativeMethods.DWM_CLOAKED_SHELL) != 0;
+        onOtherDesktop = onCurrent.HasValue
+            ? !onCurrent.Value
+            : cloaked && (shellCloak || desktopId == Guid.Empty);
+        var visible = NativeMethods.IsWindowVisible(hWnd);
+        var included = onOtherDesktop
+            ? query.IncludeOtherDesktops
+            : visible && !cloaked;
+
+        Log.Write($"WindowEnum: hwnd=0x{hWnd:X} process={processName} desktop={desktopId:N} "
+            + $"onCurrent={onCurrent?.ToString() ?? "unknown"} cloak=0x{cloakFlags:X} visible={visible} "
+            + $"other={onOtherDesktop} included={included}");
+        return included;
     }
 
     private static Rectangle GetVisualBounds(IntPtr hWnd)
