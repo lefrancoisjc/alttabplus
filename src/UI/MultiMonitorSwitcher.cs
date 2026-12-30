@@ -49,6 +49,7 @@ internal sealed class MultiMonitorSwitcher : IDisposable
 
     private SwitcherOverlayForm Active => _overlays[_activeIndex].Overlay;
     public bool Visible => _overlays.Any(item => item.Overlay.Visible);
+    public bool HasSelection => Active.HasSelection;
     public bool CanDisplay(IReadOnlyList<Monitor> monitors, IEnumerable<SwitchTarget> targets)
     {
         var known = _overlays.Select(item => item.Monitor.Handle).ToHashSet();
@@ -65,7 +66,18 @@ internal sealed class MultiMonitorSwitcher : IDisposable
         }
     }
 
-    public void NextMonitor() => SetActive((_activeIndex + 1) % _overlays.Count);
+    public void NextMonitor()
+    {
+        for (var step = 1; step <= _overlays.Count; step++)
+        {
+            var index = (_activeIndex + step) % _overlays.Count;
+            if (_overlays[index].Overlay.HasSelection)
+            {
+                SetActive(index);
+                return;
+            }
+        }
+    }
     public void Step(bool reverse)
     {
         if (!Active.IsExpanded && Active.IsAtEdge(reverse))

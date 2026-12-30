@@ -26,11 +26,12 @@ internal static class WindowEnumerator
     {
         query ??= new WindowQuery();
         var result = new List<WindowInfo>();
+        var selfPid = (uint)Environment.ProcessId;
         var zOrder = 0;
 
         NativeMethods.EnumWindows((hWnd, _) =>
         {
-            if (!IsAltTabWindow(hWnd, query, out var title, out var desktopId, out var onOther))
+            if (!IsAltTabWindow(hWnd, selfPid, query, out var title, out var desktopId, out var onOther))
             {
                 return true;
             }
@@ -62,6 +63,7 @@ internal static class WindowEnumerator
 
     private static bool IsAltTabWindow(
         IntPtr hWnd,
+        uint selfPid,
         WindowQuery query,
         out string title,
         out Guid desktopId,
@@ -93,6 +95,15 @@ internal static class WindowEnumerator
         }
 
         NativeMethods.GetWindowThreadProcessId(hWnd, out var pid);
+        if (pid == selfPid
+            && !query.IncludeOwnWindows
+            && !(query.IncludeSettingsWindow
+                && query.SettingsWindow != IntPtr.Zero
+                && hWnd == query.SettingsWindow))
+        {
+            return false;
+        }
+
         if (query.CurrentMonitorOnly
             && query.Monitor != IntPtr.Zero
             && NativeMethods.MonitorFromWindow(hWnd, NativeMethods.MONITOR_DEFAULTTONEAREST) != query.Monitor)

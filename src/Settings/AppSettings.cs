@@ -16,6 +16,7 @@ internal sealed class AppSettings
     public bool CurrentMonitorOnly { get; set; }
     public bool ShowOtherDesktops { get; set; }
     public bool MultiMonitorSwitcher { get; set; }
+    public bool ShowSettingsInSwitcher { get; set; }
     public List<string> IgnoredProcesses { get; set; } = new();
     public int HotCornerDwellMs { get; set; } = 90;
     public bool LaunchOnStartup { get; set; }
@@ -30,7 +31,9 @@ internal sealed class AppSettings
 
     public bool HasCustomHotkey => HotkeyKey != 0 && HotkeyModifiers != 0;
 
-    public static string FilePath => Path.Combine(
+    internal static string? FilePathOverride { get; set; }
+
+    public static string FilePath => FilePathOverride ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "AltTabPlus",
         "settings.json");

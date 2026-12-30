@@ -729,12 +729,9 @@ internal sealed class SwitcherOverlayForm : Form
         {
             CloseSelected();
         }
-        else if (Selected is { } selected)
+        else if (e.Button == MouseButtons.Left && !ExpandSelected() && Selected is { } selected)
         {
-            var target = hit.Window >= 0
-                ? new SwitchTarget { IsGroup = false, Windows = new() { selected.Windows[hit.Window] } }
-                : selected;
-            TileActivated?.Invoke(target);
+            TileActivated?.Invoke(selected);
         }
     }
 

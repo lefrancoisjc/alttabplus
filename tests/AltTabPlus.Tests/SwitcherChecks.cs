@@ -31,7 +31,7 @@ internal static partial class Program
         Require(SelectedTarget(overlay) == fixture.Targets[lastRowStart], "Up at root keeps vertical grid navigation");
 
         SelectTarget(overlay, group);
-        Require(overlay.ExpandSelected(), "Space expansion path remains available");
+        Require(overlay.ExpandSelected(), "Space expansion path remains available on the default overlay");
         foreach (var ch in group.Windows[0].Title)
         {
             overlay.AppendFilter(ch);
@@ -72,24 +72,26 @@ internal static partial class Program
         {
             var group = fixture.Targets[index];
             var cells = PreviewCells(overlay, index);
-            for (var c = 0; c < cells.Length; c++)
+            var tile = OverlayField<List<Rectangle>>(overlay, "_tileRects")[index];
+            foreach (var point in new[]
+            {
+                Center(cells[0]),
+                new Point(tile.Left + 10, tile.Top + 8),
+                new Point(tile.Left + 10, tile.Bottom + 12),
+            })
             {
                 var previousCount = activations.Count;
-                SendMouse(overlay, "OnMouseDown", Center(cells[c]), MouseButtons.Left);
-                Require(activations.Count == previousCount + 1
-                    && !activations[^1].IsGroup
-                    && activations[^1].Windows.SequenceEqual(new[] { group.Windows[c] })
-                    && OverlayField<SwitchTarget?>(overlay, "_expanded") is null,
-                    $"click preview {c + 1}/{cells.Length} activates only its window");
-            }
+                if (OverlayField<SwitchTarget?>(overlay, "_expanded") is not null)
+                {
+                    overlay.TryBack();
+                }
 
-            var tile = OverlayField<List<Rectangle>>(overlay, "_tileRects")[index];
-            SendMouse(overlay, "OnMouseDown", new Point(tile.Left + 10, tile.Top + 8), MouseButtons.Left);
-            Require(activations[^1] == group, $"group header activates whole {cells.Length}-window group");
-            SendMouse(overlay, "OnMouseDown", new Point(tile.Left + 10, tile.Bottom + 12), MouseButtons.Left);
-            Require(activations[^1] == group, $"caption activates whole {cells.Length}-window group");
-            SendMouse(overlay, "OnMouseDown", new Point(cells[0].Right + 1, cells[0].Top + 4), MouseButtons.Left);
-            Require(activations[^1] == group, "space between previews still activates the whole group");
+                SendMouse(overlay, "OnMouseDown", point, MouseButtons.Left);
+                Require(activations.Count == previousCount
+                    && OverlayField<SwitchTarget?>(overlay, "_expanded") == group,
+                    $"left click expands the {cells.Length}-window group instead of activating it");
+                overlay.TryBack();
+            }
         }
 
         var before = activations.Count;
@@ -192,10 +194,25 @@ internal static partial class Program
             "each overlay is laid out on its assigned monitor");
         Require(SelectedTarget(empty) is null && switcher.CanDisplay(monitors, targets),
             "empty monitors have an overlay without a selection");
+        typeof(MultiMonitorSwitcher).GetMethod("SetActive", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(switcher, new object[] { 2 });
+        Require(OverlayField<bool>(empty, "_active") && !switcher.HasSelection,
+            "an empty active monitor has nothing to commit");
+        switcher.NextMonitor();
+        Require(OverlayField<bool>(first, "_active") && switcher.HasSelection,
+            "leaving the empty monitor restores a commit target");
 
         switcher.NextMonitor();
         Require(!OverlayField<bool>(first, "_active") && OverlayField<bool>(second, "_active"),
-            "Space changes the active monitor");
+            "Space changes the active monitor only in multi-monitor mode");
+        Require(second.ExpandSelected() && OverlayField<SwitchTarget?>(second, "_expanded") == targets[3],
+            "a group can still be expanded while multi-monitor mode is on");
+        switcher.TryBack();
+        switcher.NextMonitor();
+        Require(OverlayField<bool>(first, "_active") && !OverlayField<bool>(empty, "_active"),
+            "Space skips an empty monitor");
+        switcher.NextMonitor();
+        Require(OverlayField<bool>(second, "_active"), "Space returns to the next monitor that has windows");
         switcher.Step(false);
         Require(SelectedTarget(second) == targets[3], "keyboard navigation targets the active monitor");
         SendMouse(first, "OnMouseMove", Center(PreviewCells(first, 0)[0]));
@@ -203,9 +220,8 @@ internal static partial class Program
             "mouse hover does not override keyboard monitor selection");
         switcher.NextMonitor();
         switcher.NextMonitor();
-        switcher.NextMonitor();
         Require(OverlayField<bool>(second, "_active") && SelectedTarget(second) == targets[3],
-            "cycling across three monitors preserves each selection");
+            "cycling across monitors preserves each selection");
 
         switcher.MoveSelection(0, 1);
         Require(OverlayField<SwitchTarget?>(second, "_expanded") == targets[3],
@@ -230,7 +246,7 @@ internal static partial class Program
         switcher.TileActivated += activated.Add;
         SendMouse(first, "OnMouseDown", Center(PreviewCells(first, 0)[0]), MouseButtons.Left);
         Require(OverlayField<bool>(first, "_active") && activated.SequenceEqual(new[] { targets[0] }),
-            "clicking an inactive overlay activates the clicked target");
+            "clicking a single window on an inactive overlay activates that window");
         switcher.Reload(targets);
         Require(SelectedTarget(first) == targets[0], "refresh preserves the active monitor selection");
         Require(!switcher.CanDisplay(monitors[..2], targets)

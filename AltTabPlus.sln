@@ -5,6 +5,8 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AltTabPlus", "src\AltTabPlus.csproj", "{9E1F1F2B-0A1B-4C7E-9B3D-3C6C9F2B1A11}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AltTabPlus.Tests", "tests\AltTabPlus.Tests\AltTabPlus.Tests.csproj", "{7C2E1A90-4B6D-4F11-9C3A-2E8F0B7D4A55}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -15,6 +17,10 @@ Global
 		{9E1F1F2B-0A1B-4C7E-9B3D-3C6C9F2B1A11}.Debug|x64.Build.0 = Debug|x64
 		{9E1F1F2B-0A1B-4C7E-9B3D-3C6C9F2B1A11}.Release|x64.ActiveCfg = Release|x64
 		{9E1F1F2B-0A1B-4C7E-9B3D-3C6C9F2B1A11}.Release|x64.Build.0 = Release|x64
+		{7C2E1A90-4B6D-4F11-9C3A-2E8F0B7D4A55}.Debug|x64.ActiveCfg = Debug|x64
+		{7C2E1A90-4B6D-4F11-9C3A-2E8F0B7D4A55}.Debug|x64.Build.0 = Debug|x64
+		{7C2E1A90-4B6D-4F11-9C3A-2E8F0B7D4A55}.Release|x64.ActiveCfg = Release|x64
+		{7C2E1A90-4B6D-4F11-9C3A-2E8F0B7D4A55}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -31,6 +31,7 @@ internal sealed class AppHost : ApplicationContext
     private SwitcherOverlayForm? _overlay;
     private MultiMonitorSwitcher? _multiOverlay;
     private bool _excludeOtherDesktopsForSwitcher;
+    private bool _commitOnAltRelease;
     private System.Windows.Forms.Timer? _refreshTimer;
 
     public AppHost()
@@ -51,7 +52,7 @@ internal sealed class AppHost : ApplicationContext
             if (_multiOverlay is not null) _multiOverlay.MoveSelection(dx, dy);
             else _overlay?.MoveSelection(dx, dy);
         };
-        _hook.SwitcherCommitRequested += CommitSwitcher;
+        _hook.SwitcherCommitRequested += () => CommitSwitcher();
         _hook.BackRequested += OnBack;
         _hook.ExpandRequested += () =>
         {
@@ -132,12 +133,14 @@ internal sealed class AppHost : ApplicationContext
         OpenSwitcher("hot-corner");
         if (_overlay is not null || _multiOverlay is not null)
         {
+            _commitOnAltRelease = false;
             _hook.NotifyOpened();
         }
     }
 
     private void OpenSwitcher(string source)
     {
+        _commitOnAltRelease = source == "alt-tab";
         var foreground = NativeMethods.GetForegroundWindow();
         Log.Write($"Program: request source={source} foreground=0x{foreground:X} "
             + $"foregroundDesktop={VirtualDesktop.GetId(foreground):N} replaceAltTab={_settings.ReplaceAltTab}");
@@ -228,6 +231,13 @@ internal sealed class AppHost : ApplicationContext
 
     private void CommitSwitcher(SwitchTarget? target)
     {
+        if (!HasCommitTarget(target))
+        {
+            Log.Write("Program: commit ignored because the active switcher has no window to activate");
+            _hook.NotifyOpened(_commitOnAltRelease);
+            return;
+        }
+
         var current = _overlay;
         var multi = _multiOverlay;
         _overlay = null;
@@ -237,6 +247,21 @@ internal sealed class AppHost : ApplicationContext
         multi?.Commit(target);
         current?.Close();
         multi?.Dispose();
+    }
+
+    private bool HasCommitTarget(SwitchTarget? target)
+    {
+        if (target is not null)
+        {
+            return target.Windows.Count > 0;
+        }
+
+        if (_multiOverlay is not null)
+        {
+            return _multiOverlay.HasSelection;
+        }
+
+        return _overlay?.HasSelection == true;
     }
 
     private void CancelSwitcher()
@@ -347,6 +372,8 @@ internal sealed class AppHost : ApplicationContext
             IncludeOtherDesktops = _settings.ShowOtherDesktops,
             CurrentMonitorOnly = _settings.CurrentMonitorOnly,
             Monitor = NativeMethods.MonitorFromPoint(point, NativeMethods.MONITOR_DEFAULTTONEAREST),
+            IncludeSettingsWindow = _settings.ShowSettingsInSwitcher,
+            SettingsWindow = _settingsForm.IsHandleCreated ? _settingsForm.Handle : IntPtr.Zero,
             IgnoredProcesses = new HashSet<string>(_settings.IgnoredProcesses, StringComparer.OrdinalIgnoreCase),
         };
     }

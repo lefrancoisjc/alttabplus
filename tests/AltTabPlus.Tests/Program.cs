@@ -12,21 +12,45 @@ internal static partial class Program
     [STAThread]
     private static void Main()
     {
-        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-        Application.EnableVisualStyles();
-        Application.SetCompatibleTextRenderingDefault(false);
-        CheckBounds();
-        CheckSettingsLayout();
-        CheckRestoredBounds(FormWindowState.Normal);
-        CheckRestoredBounds(FormWindowState.Minimized);
-        CheckWindowEnumeration();
-        CheckRealMonitorEnumeration();
-        CheckSettingsCloseToTray();
-        CheckSwitcherNavigation();
-        CheckSwitcherClicks();
-        CheckSwitcherHover();
-        CheckMultiMonitorSwitcher();
-        Console.WriteLine("All regression checks passed.");
+        var settingsDirectory = Path.Combine(Path.GetTempPath(), "AltTabPlus-checks-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(settingsDirectory);
+        var realSettings = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AltTabPlus",
+            "settings.json");
+        var realSettingsBefore = File.Exists(realSettings) ? File.ReadAllText(realSettings) : null;
+        AppSettings.FilePathOverride = Path.Combine(settingsDirectory, "settings.json");
+        try
+        {
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            CheckBounds();
+            CheckSettingsLayout();
+            CheckRestoredBounds(FormWindowState.Normal);
+            CheckRestoredBounds(FormWindowState.Minimized);
+            CheckWindowEnumeration();
+            CheckRealMonitorEnumeration();
+            CheckSettingsCloseToTray();
+            CheckSwitcherNavigation();
+            CheckSwitcherClicks();
+            CheckSwitcherHover();
+            CheckMultiMonitorSwitcher();
+            var realSettingsAfter = File.Exists(realSettings) ? File.ReadAllText(realSettings) : null;
+            Require(realSettingsBefore == realSettingsAfter, "checks leave the real settings.json unchanged");
+            Console.WriteLine("All regression checks passed.");
+        }
+        finally
+        {
+            AppSettings.FilePathOverride = null;
+            try
+            {
+                Directory.Delete(settingsDirectory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
     }
 
     private static void CheckBounds()
@@ -50,9 +74,14 @@ internal static partial class Program
             "load settings without saved bounds");
         Require(JsonSerializer.Deserialize<AppSettings>("{}")?.MultiMonitorSwitcher == false,
             "existing settings keep multi-monitor mode disabled");
+        Require(JsonSerializer.Deserialize<AppSettings>("{}")?.ShowSettingsInSwitcher == false,
+            "existing settings keep the settings window out of the switcher");
         Require(JsonSerializer.Deserialize<AppSettings>(
             JsonSerializer.Serialize(new AppSettings { MultiMonitorSwitcher = true }))?.MultiMonitorSwitcher == true,
             "multi-monitor option persists");
+        Require(JsonSerializer.Deserialize<AppSettings>(
+            JsonSerializer.Serialize(new AppSettings { ShowSettingsInSwitcher = true }))?.ShowSettingsInSwitcher == true,
+            "settings-in-switcher option persists");
     }
 
     private static void CheckSettingsLayout()
@@ -124,9 +153,18 @@ internal static partial class Program
         NativeMethods.ShowWindow(overlay.Handle, NativeMethods.SW_SHOWNOACTIVATE);
         Require(NativeMethods.IsWindowVisible(overlay.Handle), "overlay exclusion exercised while visible");
         var windows = WindowEnumerator.GetAltTabWindows();
-        Require(windows.Any(w => w.Handle == standard.Handle), "include standard window from own process");
+        Require(windows.All(w => w.Handle != standard.Handle), "exclude own-process windows by default");
         Require(windows.All(w => w.Handle != hidden.Handle && w.Handle != tool.Handle),
             "exclude hidden and tool windows");
+        var withSettings = WindowEnumerator.GetAltTabWindows(new WindowQuery
+        {
+            IncludeSettingsWindow = true,
+            SettingsWindow = standard.Handle,
+        });
+        Require(withSettings.Any(w => w.Handle == standard.Handle),
+            "include the settings window when that option is on");
+        Require(withSettings.All(w => w.Handle != hidden.Handle && w.Handle != tool.Handle),
+            "settings option still excludes hidden and tool windows");
         var allDesktops = WindowEnumerator.GetAltTabWindows(new WindowQuery { IncludeOtherDesktops = true });
         Require(allDesktops.All(w => w.Handle != hidden.Handle && w.Handle != tool.Handle),
             "exclude technical windows even with other desktops enabled");
@@ -157,13 +195,29 @@ internal static partial class Program
                             & NativeMethods.WS_EX_TOOLWINDOW) == 0,
                         $"revealed settings are a standard taskbar window (option {showTaskbarButton}, cycle {cycle})");
                     Require(WindowEnumerator.GetAltTabWindows(new WindowQuery { IncludeHidden = true })
-                        .Any(window => window.Handle == handle),
-                        $"revealed settings appear in the switcher (option {showTaskbarButton}, cycle {cycle})");
+                        .All(window => window.Handle != handle),
+                        $"revealed settings stay out of the switcher by default (option {showTaskbarButton}, cycle {cycle})");
+                    Require(WindowEnumerator.GetAltTabWindows(new WindowQuery
+                        {
+                            IncludeHidden = true,
+                            IncludeSettingsWindow = true,
+                            SettingsWindow = handle,
+                        }).Any(window => window.Handle == handle),
+                        $"revealed settings appear when that option is on (option {showTaskbarButton}, cycle {cycle})");
 
                     settings.SettingsWindowBounds = form.Bounds;
                     form.Close();
-                    Require(!form.IsDisposed && !form.Visible && !NativeMethods.IsWindowVisible(form.Handle),
-                        $"closing hides settings without disposing them (option {showTaskbarButton}, cycle {cycle})");
+                    if (showTaskbarButton)
+                    {
+                        Require(!form.IsDisposed && form.Visible && form.WindowState == FormWindowState.Minimized,
+                            $"closing minimizes settings while the taskbar button stays (cycle {cycle})");
+                    }
+                    else
+                    {
+                        Require(!form.IsDisposed && !form.Visible && !NativeMethods.IsWindowVisible(form.Handle),
+                            $"closing hides settings without disposing them (cycle {cycle})");
+                    }
+
                     Require(WindowEnumerator.GetAltTabWindows(new WindowQuery { IncludeHidden = true })
                         .All(window => window.Handle != form.Handle),
                         $"closed settings are absent from the switcher (option {showTaskbarButton}, cycle {cycle})");
@@ -191,11 +245,12 @@ internal static partial class Program
         using var second = new ProbeWindow(true, false, InWorkArea(screens[1]), new Size(2, 2));
         var firstMonitor = NativeMethods.MonitorFromWindow(first.Handle, NativeMethods.MONITOR_DEFAULTTONULL);
         var secondMonitor = NativeMethods.MonitorFromWindow(second.Handle, NativeMethods.MONITOR_DEFAULTTONULL);
-        var all = WindowEnumerator.GetAltTabWindows();
+        var all = WindowEnumerator.GetAltTabWindows(new WindowQuery { IncludeOwnWindows = true });
         var firstOnly = WindowEnumerator.GetAltTabWindows(new WindowQuery
         {
             CurrentMonitorOnly = true,
             Monitor = firstMonitor,
+            IncludeOwnWindows = true,
         });
         Require(firstMonitor != IntPtr.Zero && secondMonitor != IntPtr.Zero && firstMonitor != secondMonitor
             && all.Any(w => w.Handle == first.Handle && w.MonitorHandle == firstMonitor)

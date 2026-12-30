@@ -13,6 +13,7 @@ internal sealed class SettingsForm : Form
     private readonly SettingsToggle _currentMonitor;
     private readonly SettingsToggle _otherDesktops;
     private readonly SettingsToggle _multiMonitor;
+    private readonly SettingsToggle _showSettingsInSwitcher;
     private readonly SettingsToggle _launchOnStartup;
     private readonly SettingsToggle _showTaskbar;
     private readonly HotCornersPicker _hotCorners;
@@ -84,6 +85,8 @@ internal sealed class SettingsForm : Form
         _currentMonitor = MakeToggle(Loc.CurrentMonitor, Loc.CurrentMonitorHint, settings.CurrentMonitorOnly);
         _otherDesktops = MakeToggle(Loc.OtherDesktops, Loc.OtherDesktopsHint, settings.ShowOtherDesktops);
         _multiMonitor = MakeToggle(Loc.MultiMonitor, Loc.MultiMonitorHint, settings.MultiMonitorSwitcher);
+        _showSettingsInSwitcher = MakeToggle(
+            Loc.ShowSettingsInSwitcher, Loc.ShowSettingsInSwitcherHint, settings.ShowSettingsInSwitcher);
         _launchOnStartup = MakeToggle(Loc.LaunchOnStartup, Loc.LaunchOnStartupHint, settings.LaunchOnStartup);
         _showTaskbar = MakeToggle(Loc.TaskbarButton, Loc.TaskbarButtonHint, settings.ShowTaskbarButton);
 
@@ -143,7 +146,9 @@ internal sealed class SettingsForm : Form
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
         };
 
-        AddSection(Loc.SectionSwitcher, MakeCard(_replaceAltTab, _showHidden, _currentMonitor, _otherDesktops, _multiMonitor));
+        AddSection(
+            Loc.SectionSwitcher,
+            MakeCard(_replaceAltTab, _showHidden, _currentMonitor, _otherDesktops, _multiMonitor, _showSettingsInSwitcher));
         AddSection(Loc.SectionHotkey, MakeHotkeyCard(out _hotkeyValue, out _captureButton, out _clearButton));
         AddSection(Loc.SectionHotCorners, MakeCornersCard());
         AddSection(Loc.SectionIgnored, MakeIgnoreCard());
@@ -154,6 +159,7 @@ internal sealed class SettingsForm : Form
         _currentMonitor.CheckedChanged += (_, _) => Persist();
         _otherDesktops.CheckedChanged += (_, _) => Persist();
         _multiMonitor.CheckedChanged += (_, _) => Persist();
+        _showSettingsInSwitcher.CheckedChanged += (_, _) => Persist();
         _launchOnStartup.CheckedChanged += (_, _) => Persist();
         _showTaskbar.CheckedChanged += (_, _) => Persist();
         _hotCorners.ActionsChanged += (_, _) => Persist();
@@ -213,7 +219,14 @@ internal sealed class SettingsForm : Form
         if (e.CloseReason == CloseReason.UserClosing)
         {
             e.Cancel = true;
-            Hide();
+            if (_settings.ShowTaskbarButton)
+            {
+                WindowState = FormWindowState.Minimized;
+            }
+            else
+            {
+                Hide();
+            }
         }
 
         base.OnFormClosing(e);
@@ -229,8 +242,7 @@ internal sealed class SettingsForm : Form
 
     public void ApplyTaskbarPresence()
     {
-        ShowInTaskbar = _settings.ShowTaskbarButton
-            || (Visible && WindowState != FormWindowState.Minimized);
+        ShowInTaskbar = _settings.ShowTaskbarButton;
         if (_settings.ShowTaskbarButton)
         {
             if (!Visible)
@@ -511,6 +523,7 @@ internal sealed class SettingsForm : Form
         _settings.CurrentMonitorOnly = _currentMonitor.Checked;
         _settings.ShowOtherDesktops = _otherDesktops.Checked;
         _settings.MultiMonitorSwitcher = _multiMonitor.Checked;
+        _settings.ShowSettingsInSwitcher = _showSettingsInSwitcher.Checked;
         _settings.LaunchOnStartup = _launchOnStartup.Checked;
         _settings.ShowTaskbarButton = _showTaskbar.Checked;
         _settings.HotCornerTopLeft = _hotCorners.TopLeft;

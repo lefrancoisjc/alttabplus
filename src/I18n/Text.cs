@@ -62,6 +62,12 @@ internal static class Loc
     public static string MultiMonitorHint => L(
         "Space changes monitor; Down expands groups",
         "Espace change d'écran ; Bas déplie les groupes");
+    public static string ShowSettingsInSwitcher => L(
+        "Show settings in the switcher",
+        "Afficher les réglages dans le switcher");
+    public static string ShowSettingsInSwitcherHint => L(
+        "Include the open settings window in AltTabPlus",
+        "Inclure la fenêtre de réglages ouverte dans AltTabPlus");
     public static string OtherDesktopMonitorUnknown => L(
         "A window on another desktop has no identifiable monitor. Other desktops are excluded for this switcher.",
         "L'écran d'une fenêtre d'un autre bureau est inconnu. Les autres bureaux sont exclus de ce switcher.");
@@ -80,8 +86,8 @@ internal static class Loc
 
     public static string TaskbarButton => L("Taskbar button", "Barre des tâches");
     public static string TaskbarButtonHint => L(
-        "Show a button when AltTabPlus starts",
-        "Afficher un bouton au démarrage d'AltTabPlus");
+        "Keep a button to reopen these settings",
+        "Garder un bouton pour rouvrir ces réglages");
 
     public static string Dwell => L("Delay", "Délai");
     public static string IgnorePlaceholder => L("e.g. spotify", "ex. spotify");
@@ -92,8 +98,8 @@ internal static class Loc
 
     public static string AlternateHotkey => L("Alternate shortcut", "Raccourci alternatif");
     public static string AlternateHotkeyHint => L(
-        "Opens the switcher without Alt. Down expands a group.",
-        "Ouvre le switcher sans Alt. Bas déplie un groupe.");
+        "Opens the switcher without Alt. Space expands a group.",
+        "Ouvre le switcher sans Alt. Espace déplie un groupe.");
 
     public static string OverlayHints => L(
         "Type to filter · Delete closes · Alt+` cycles the app",

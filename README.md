@@ -44,10 +44,9 @@ documented interface. The project infers groups from geometry:
   it selected. At the root, arrow keys keep their grid navigation.
 - **Escape** still clears the search first, then leaves a group, then
   closes the switcher.
-- At the root, **left-click a group's header, caption, or space between
-  previews** to activate the entire group. **Left-click an individual
-  preview** to activate only that window, without expanding the group.
-  Single-window and detail-view tiles activate their window as before.
+- At the root, **left-click a group** expands it, as before. A click on a
+  single-window tile, or on a window inside an expanded group, activates
+  that window.
 - **Hover** highlights a tile and, for group previews, its individual
   window. It does not activate anything or change the keyboard selection.
   Keyboard navigation clears the hover highlight. Enter / Alt release
@@ -66,9 +65,11 @@ other than the foreground target, is initially active and has a blue border.
 If there is no other target, the foreground target stays selected. Tab and
 the left/right arrows continue onto the next screen at the end of a list,
 and reverse navigation crosses to the previous screen; empty screens are
-skipped. Space cycles the active overlay while preserving its selection;
-Down expands a group. Hovering does not change the active overlay or keyboard
-selection; clicking a tile selects its overlay.
+skipped. **Only while this option is on**, Space cycles the active overlay
+while preserving its selection; Down still expands a group. With the option
+off, Space expands a group. Hovering does not change the active overlay or
+keyboard selection; clicking a tile selects its overlay. An empty overlay
+cannot be committed: Alt release or Enter leaves the switcher open.
 
 Search filters all overlays. Escape clears the shared search first, then
 leaves the active group or closes the switcher. Releasing Alt commits an
@@ -94,15 +95,15 @@ or maximized dimensions do not overwrite the normal bounds. At the next
 launch, saved bounds are fitted to an available monitor's work area, so
 disconnecting a monitor does not leave the window offscreen.
 
-While open, settings are a standard top-level window and appear in both
-the native Windows Alt+Tab and AltTabPlus (Alt+Tab replacement / alternate
-hotkey). The **Taskbar button** option controls whether a button is kept
-at startup; it does not hide an open settings window from the switchers.
-Closing settings with X hides the window and removes its taskbar button;
-AltTabPlus stays in the notification area and its icon reopens settings.
-AltTabPlus applies the same virtual-desktop, monitor,
-minimized-window, and ignored-process filters as for other applications.
-Hidden helper windows and the switcher overlay are excluded.
+AltTabPlus does not list its own windows in the switcher by default.
+**Show settings in the switcher** is optional and off by default. When it
+is on, the open settings window can appear in AltTabPlus. Hidden helper
+windows and the switcher overlay stay excluded.
+
+The **Taskbar button** option keeps its previous meaning: when it is on,
+closing settings minimizes the window and the taskbar button stays; when
+it is off, closing hides the window. AltTabPlus stays in the notification
+area and its icon reopens settings.
 
 ## Build
 
@@ -127,16 +128,17 @@ They check bounds serialization/restoration (including a minimized
 startup), offscreen recovery, resizing/layout, and real Win32 enumeration
 of standard, hidden, and tool windows in the same process. Temporary
 native test windows do not take focus; when two monitors are available,
-two 2-pixel windows verify their real monitor assignments. The checks do
-not change the user's saved settings.
+two 2-pixel windows verify their real monitor assignments. The checks
+write only a temporary settings file and leave the real settings.json
+unchanged.
 
 Switcher checks also exercise Down/Up/Escape navigation, parent selection
-after refresh, direct preview clicks for two-, three-, and five-window
-groups, whole-group clicks, middle-click behavior, and hover/keyboard
-independence. Multi-monitor checks cover distribution, independent selections,
-shared filtering, monitor cycling and configuration changes. These checks
-use hidden fixture windows and intercept activation requests instead of
-activating real applications.
+after refresh, left-click expansion of two-, three-, and five-window
+groups, middle-click behavior, and hover/keyboard independence. Multi-monitor
+checks cover distribution, independent selections, shared filtering, monitor
+cycling, empty-monitor commit refusal, and configuration changes. These
+checks use hidden fixture windows and intercept activation requests instead
+of activating real applications.
 
 Before packaging, also verify manually:
 
@@ -144,27 +146,30 @@ Before packaging, also verify manually:
   all controls, and text at 100%, 150%, and 200% display scaling.
 - Move settings to another monitor, quit from the tray, and restart.
   Repeat after maximizing/minimizing and after disconnecting that monitor.
-- With **Taskbar button** both on and off, open settings and select them
-  using Alt+A, replaced Alt+Tab, and native Alt+Tab (replacement disabled).
-  Check closing/hiding and the minimized-window filter.
+- With **Taskbar button** on, closing settings minimizes the window and
+  the button stays. With the option off, closing hides the window.
+- Leave **Show settings in the switcher** off and confirm AltTabPlus does
+  not list its own settings window. Turn the option on and confirm the
+  open settings window can be selected.
 - Move settings to another virtual desktop and toggle **Show other
   desktops**. Check inclusion/activation and confirm that hidden helpers
   and the overlay never appear, including while refreshing the switcher.
-- Check that existing Snap Groups still expand with Space and activate
-  normally.
+- Check that existing Snap Groups still expand with Space, click, or Down
+  and activate normally while **One switcher per monitor** is off.
 - In a group, select a different member and press Up: the root must return
   with that group still selected and without closing. Repeat after typing
   a filter with no matches; verify Escape still clears the filter first.
-- At the root, click a group header/caption and then, on a fresh opening,
-  each individual preview. Verify whole-group versus single-window
-  activation, including the wide bottom cell of a three-window group.
+- At the root, click a group. It must expand rather than activate. Then
+  click one window inside the group and confirm only that window activates.
 - Hover previews, then use Tab/arrows/Enter or release Alt without moving
   the pointer. The keyboard selection must win; hovering alone must never
   activate a window. Verify tooltips with fallback icons and check that
   preview borders remain visible with live DWM thumbnails.
 - Enable multi-monitor mode with two or more screens, including an empty
-  screen. Check the blue active border, per-screen thumbnails, Space,
-  Down, search, Escape, mouse clicks, Alt+Tab and the alternate shortcut.
+  screen. Check the blue active border, per-screen thumbnails, Space
+  changing monitor, Down expanding a group, search, Escape, mouse clicks,
+  Alt+Tab and the alternate shortcut. On an empty screen, Alt release must
+  leave the switcher open.
   Repeat with **Current monitor**, **Other desktops**, minimized windows,
   display scaling, and after changing the monitor configuration. Disable
   multi-monitor mode and confirm the original behavior.
