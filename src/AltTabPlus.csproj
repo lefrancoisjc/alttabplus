@@ -22,4 +22,8 @@
     <Deterministic>true</Deterministic>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="AltTabPlus.Tests" />
+  </ItemGroup>
+
 </Project>

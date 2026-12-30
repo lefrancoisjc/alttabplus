@@ -23,20 +23,31 @@ internal sealed class SwitcherOverlayForm : Form
     private readonly List<(Rectangle Rect, Icon? Icon)> _fallbacks = new();
     private readonly List<Rectangle> _tileRects = new();
     private readonly List<List<Icon>> _icons = new();
+    private readonly ToolTip _previewToolTip = new() { ShowAlways = true };
+    private readonly Rectangle? _monitorWorkArea;
     private List<SwitchTarget> _view;
     private SwitchTarget? _expanded;
     private string _filter = string.Empty;
     private int _columns;
     private int _selectedIndex;
+    private int _hoveredTile = -1;
+    private int _hoveredWindow = -1;
+    private bool _active = true;
 
-    public event Action? TileActivated;
+    public event Action<SwitchTarget>? TileActivated;
     public event Action? CloseRequested;
+    public event Action? InteractionRequested;
 
-    public SwitcherOverlayForm(List<SwitchTarget> targets)
+    public SwitcherOverlayForm(List<SwitchTarget> targets, Rectangle? monitorWorkArea = null, IntPtr foreground = default)
     {
+        _monitorWorkArea = monitorWorkArea;
         _root = new List<SwitchTarget>(targets);
         _view = _root;
         ApplyView();
+        if (_monitorWorkArea.HasValue)
+        {
+            _selectedIndex = _view.Count > 1 && _view[0].Windows.Any(w => w.Handle == foreground) ? 1 : 0;
+        }
 
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
@@ -101,15 +112,7 @@ internal sealed class SwitcherOverlayForm : Form
             return true;
         }
 
-        if (_expanded is not null)
-        {
-            _expanded = null;
-            ApplyView();
-            Rebuild();
-            return true;
-        }
-
-        return false;
+        return CollapseGroup();
     }
 
     public void AppendFilter(char ch)
@@ -122,6 +125,45 @@ internal sealed class SwitcherOverlayForm : Form
         _filter += ch;
         ApplyView();
         Rebuild();
+    }
+
+    public void SetSharedFilter(string filter)
+    {
+        var selectedHandles = Selected?.Windows.Select(w => w.Handle).ToHashSet();
+        _filter = filter;
+        ApplyView();
+        var index = selectedHandles is null ? -1
+            : _view.FindIndex(t => t.Windows.Any(w => selectedHandles.Contains(w.Handle)));
+        _selectedIndex = Math.Max(0, index);
+        Rebuild();
+    }
+
+    public void SetActive(bool active)
+    {
+        _active = active;
+        Invalidate();
+    }
+
+    public bool HasSelection => _view.Count > 0;
+    public bool IsExpanded => _expanded is not null;
+    public bool IsAtEdge(bool reverse) =>
+        !HasSelection || (reverse ? _selectedIndex == 0 : _selectedIndex == _view.Count - 1);
+
+    public void SelectEdge(bool reverse)
+    {
+        if (HasSelection)
+        {
+            Highlight(reverse ? _view.Count - 1 : 0);
+        }
+    }
+
+    public void SelectTarget(SwitchTarget target)
+    {
+        var index = _view.IndexOf(target);
+        if (index >= 0)
+        {
+            Highlight(index);
+        }
     }
 
     public void BackspaceFilter()
@@ -145,6 +187,25 @@ internal sealed class SwitcherOverlayForm : Form
 
         _expanded = group;
         ApplyView();
+        Rebuild();
+        return true;
+    }
+
+    private bool CollapseGroup()
+    {
+        if (_expanded is not { } group)
+        {
+            return false;
+        }
+
+        _expanded = null;
+        ApplyView();
+        var index = _view.IndexOf(group);
+        if (index >= 0)
+        {
+            _selectedIndex = index;
+        }
+
         Rebuild();
         return true;
     }
@@ -195,6 +256,11 @@ internal sealed class SwitcherOverlayForm : Form
 
     public void MoveSelection(int dx, int dy)
     {
+        if (dx == 0 && dy < 0 && CollapseGroup())
+        {
+            return;
+        }
+
         if (_view.Count == 0 || _columns <= 0)
         {
             return;
@@ -235,7 +301,7 @@ internal sealed class SwitcherOverlayForm : Form
         Highlight(Math.Min(_view.Count - 1, nextRow * _columns + col));
     }
 
-    public void Commit() => Selected?.Activate();
+    public void Commit(SwitchTarget? target = null) => (target ?? Selected)?.Activate();
 
     private SwitchTarget? Selected =>
         _selectedIndex >= 0 && _selectedIndex < _view.Count ? _view[_selectedIndex] : null;
@@ -248,7 +314,7 @@ internal sealed class SwitcherOverlayForm : Form
             ? group.Windows.Select(w => new SwitchTarget { IsGroup = false, Windows = new() { w } })
             : _root;
         _view = source.Where(t => t.Matches(_filter)).ToList();
-        _selectedIndex = _expanded is null && _filter.Length == 0 && _view.Count > 1 ? 1 : 0;
+        _selectedIndex = !_monitorWorkArea.HasValue && _expanded is null && _filter.Length == 0 && _view.Count > 1 ? 1 : 0;
         if (_selectedIndex >= _view.Count)
         {
             _selectedIndex = Math.Max(0, _view.Count - 1);
@@ -257,6 +323,7 @@ internal sealed class SwitcherOverlayForm : Form
 
     private void Rebuild(bool initial = false)
     {
+        ClearHover();
         DisposeThumbnails();
         DisposeIcons();
         _tileRects.Clear();
@@ -273,7 +340,7 @@ internal sealed class SwitcherOverlayForm : Form
     private int ComputeColumns()
     {
         var count = Math.Max(_view.Count, 1);
-        var work = Screen.FromPoint(Cursor.Position).WorkingArea;
+        var work = _monitorWorkArea ?? Screen.FromPoint(Cursor.Position).WorkingArea;
         var usable = Math.Max(TileWidth, work.Width * 9 / 10 - FormPadding * 2);
         var maxCols = Math.Max(1, (usable + Gap) / (TileWidth + Gap));
         return Math.Min(count, maxCols);
@@ -315,6 +382,13 @@ internal sealed class SwitcherOverlayForm : Form
         OverlayTheme.PrepareGraphics(e.Graphics);
         base.OnPaint(e);
 
+        if (_monitorWorkArea.HasValue && _active)
+        {
+            using var pen = new Pen(OverlayTheme.Accent, 2.4f);
+            using var path = OverlayTheme.RoundedRect(new Rectangle(4, 4, Width - 9, Height - 9), TileRadius);
+            e.Graphics.DrawPath(pen, path);
+        }
+
         if (Banner > 0)
         {
             using var brush = new SolidBrush(OverlayTheme.CaptionMuted);
@@ -331,21 +405,29 @@ internal sealed class SwitcherOverlayForm : Form
         }
 
         DrawFallbackPreviews(e.Graphics);
+        DrawHoveredPreview(e.Graphics);
+        if (_monitorWorkArea.HasValue && _view.Count == 0)
+        {
+            using var brush = new SolidBrush(OverlayTheme.CaptionMuted);
+            e.Graphics.DrawString(Loc.NoWindows, OverlayTheme.TitleFont, brush, FormPadding, FormPadding + Banner);
+        }
     }
 
     private void DrawTileChrome(Graphics g, int index)
     {
         var tile = _tileRects[index];
-        var selected = index == _selectedIndex;
+        var selected = index == _selectedIndex && (!_monitorWorkArea.HasValue || _active);
+        var hovered = index == _hoveredTile;
         var ring = Rectangle.Inflate(tile, RingPad, RingPad);
 
         using var path = OverlayTheme.RoundedRect(ring, TileRadius);
-        using var pen = new Pen(selected ? OverlayTheme.Accent : OverlayTheme.IdleRing, selected ? 2.4f : 1.2f);
+        using var pen = new Pen(selected || hovered ? OverlayTheme.Accent : OverlayTheme.IdleRing,
+            selected ? 2.4f : hovered ? 2f : 1.2f);
         g.DrawPath(pen, path);
 
         if (_view[index].IsGroup)
         {
-            DrawGroupBadge(g, tile);
+            DrawGroupBadge(g, tile, _monitorWorkArea.HasValue);
         }
 
         if (selected)
@@ -360,7 +442,7 @@ internal sealed class SwitcherOverlayForm : Form
     private void DrawCaption(Graphics g, int index)
     {
         var tile = _tileRects[index];
-        var selected = index == _selectedIndex;
+        var selected = (index == _selectedIndex && (!_monitorWorkArea.HasValue || _active)) || index == _hoveredTile;
         var caption = new Rectangle(tile.Left, tile.Bottom + CaptionGap, tile.Width, CaptionHeight);
         var textLeft = caption.Left + DrawIconStack(g, caption, _icons[index]);
 
@@ -484,7 +566,19 @@ internal sealed class SwitcherOverlayForm : Form
         }
     }
 
-    private static void DrawGroupBadge(Graphics g, Rectangle tile)
+    private void DrawHoveredPreview(Graphics g)
+    {
+        if (_hoveredTile < 0 || _hoveredWindow < 0)
+        {
+            return;
+        }
+
+        var cell = ThumbnailCells(_tileRects[_hoveredTile], _view[_hoveredTile])[_hoveredWindow];
+        using var pen = new Pen(OverlayTheme.Accent, 2f);
+        g.DrawRectangle(pen, Rectangle.Inflate(cell, 1, 1));
+    }
+
+    private static void DrawGroupBadge(Graphics g, Rectangle tile, bool multiMonitor)
     {
         var badge = new Rectangle(tile.Left + 8, tile.Top + 5, tile.Width - 16, 18);
         using var fill = new SolidBrush(OverlayTheme.BadgeFill);
@@ -495,7 +589,7 @@ internal sealed class SwitcherOverlayForm : Form
             LineAlignment = StringAlignment.Center,
         };
         g.FillRectangle(fill, badge);
-        g.DrawString(Loc.ExpandHint, OverlayTheme.BadgeFont, text, badge, format);
+        g.DrawString(multiMonitor ? Loc.ExpandHintMultiMonitor : Loc.ExpandHint, OverlayTheme.BadgeFont, text, badge, format);
     }
 
     private static Rectangle[] ThumbnailCells(Rectangle tile, SwitchTarget target)
@@ -542,43 +636,113 @@ internal sealed class SwitcherOverlayForm : Form
 
     private void PositionOnActiveMonitor()
     {
-        var workingArea = Screen.FromPoint(Cursor.Position).WorkingArea;
+        var workingArea = _monitorWorkArea ?? Screen.FromPoint(Cursor.Position).WorkingArea;
         Left = workingArea.Left + (workingArea.Width - Width) / 2;
         Top = workingArea.Top + (workingArea.Height - Height) / 2;
     }
 
     private void Highlight(int index)
     {
+        ClearHover();
         _selectedIndex = index;
         Invalidate();
     }
 
-    private void OnOverlayMouseDown(object? sender, MouseEventArgs e)
+    private (int Tile, int Window) HitTest(Point point)
     {
         for (var i = 0; i < _tileRects.Count; i++)
         {
             var hit = _tileRects[i];
             hit.Height += CaptionGap + CaptionHeight;
-            if (!hit.Contains(e.Location))
+            if (!hit.Contains(point))
             {
                 continue;
             }
 
-            Highlight(i);
-            if (e.Button == MouseButtons.Middle)
+            if (_expanded is null && _view[i].IsGroup)
             {
-                CloseSelected();
-            }
-            else if (e.Button == MouseButtons.Left)
-            {
-                if (!ExpandSelected())
+                var cells = ThumbnailCells(_tileRects[i], _view[i]);
+                for (var c = 0; c < cells.Length; c++)
                 {
-                    TileActivated?.Invoke();
+                    if (cells[c].Contains(point))
+                    {
+                        return (i, c);
+                    }
                 }
             }
 
+            return (i, -1);
+        }
+
+        return (-1, -1);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        var hit = HitTest(e.Location);
+        if (hit == (_hoveredTile, _hoveredWindow))
+        {
             return;
         }
+
+        _hoveredTile = hit.Tile;
+        _hoveredWindow = hit.Window;
+        Cursor = hit.Tile >= 0 ? Cursors.Hand : Cursors.Default;
+        _previewToolTip.SetToolTip(this, hit.Window >= 0
+            ? _view[hit.Tile].Windows[hit.Window].Title
+            : null);
+        Invalidate();
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        ClearHover();
+        Invalidate();
+    }
+
+    private void ClearHover()
+    {
+        _hoveredTile = -1;
+        _hoveredWindow = -1;
+        Cursor = Cursors.Default;
+        _previewToolTip.SetToolTip(this, null);
+    }
+
+    private void OnOverlayMouseDown(object? sender, MouseEventArgs e)
+    {
+        if (e.Button is not (MouseButtons.Left or MouseButtons.Middle))
+        {
+            return;
+        }
+
+        var hit = HitTest(e.Location);
+        if (hit.Tile < 0)
+        {
+            return;
+        }
+
+        InteractionRequested?.Invoke();
+        Highlight(hit.Tile);
+        if (e.Button == MouseButtons.Middle)
+        {
+            CloseSelected();
+        }
+        else if (e.Button == MouseButtons.Left && !ExpandSelected() && Selected is { } selected)
+        {
+            TileActivated?.Invoke(selected);
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _previewToolTip.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 
     protected override void OnHandleDestroyed(EventArgs e)

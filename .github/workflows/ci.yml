@@ -35,6 +35,10 @@ jobs:
         shell: pwsh
         run: ./scripts/build-release.ps1 -Version "${{ steps.version.outputs.value }}"
 
+      - name: Regression checks
+        shell: pwsh
+        run: dotnet run --project tests/AltTabPlus.Tests/AltTabPlus.Tests.csproj -c Release -p:Platform=x64
+
       - name: Publish self-contained
         shell: pwsh
         run: ./scripts/publish-release.ps1 -Version "${{ steps.version.outputs.value }}"
