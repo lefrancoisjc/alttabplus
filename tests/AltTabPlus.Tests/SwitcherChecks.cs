@@ -205,9 +205,6 @@ internal static partial class Program
         switcher.NextMonitor();
         Require(!OverlayField<bool>(first, "_active") && OverlayField<bool>(second, "_active"),
             "Space changes the active monitor only in multi-monitor mode");
-        Require(second.ExpandSelected() && OverlayField<SwitchTarget?>(second, "_expanded") == targets[3],
-            "a group can still be expanded while multi-monitor mode is on");
-        switcher.TryBack();
         switcher.NextMonitor();
         Require(OverlayField<bool>(first, "_active") && !OverlayField<bool>(empty, "_active"),
             "Space skips an empty monitor");

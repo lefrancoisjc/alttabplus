@@ -187,6 +187,7 @@ internal static partial class Program
                 for (var cycle = 0; cycle < 2; cycle++)
                 {
                     form.Reveal();
+                    Application.DoEvents();
                     var handle = form.Handle;
                     Require(form.Visible && form.ShowInTaskbar
                         && NativeMethods.IsWindowVisible(handle)
@@ -197,26 +198,13 @@ internal static partial class Program
                     Require(WindowEnumerator.GetAltTabWindows(new WindowQuery { IncludeHidden = true })
                         .All(window => window.Handle != handle),
                         $"revealed settings stay out of the switcher by default (option {showTaskbarButton}, cycle {cycle})");
-                    var included = WindowEnumerator.GetAltTabWindows(new WindowQuery
-                    {
-                        IncludeHidden = true,
-                        IncludeSettingsWindow = true,
-                        SettingsWindow = handle,
-                    });
-                    var ownWindows = WindowEnumerator.GetAltTabWindows(new WindowQuery
-                    {
-                        IncludeHidden = true,
-                        IncludeOwnWindows = true,
-                    });
-                    var titleLength = NativeMethods.GetWindowTextLength(handle);
-                    var onCurrent = VirtualDesktop.IsOnCurrentDesktop(handle);
-                    var cloaked = VirtualDesktop.IsCloaked(handle, out var cloakFlags);
-                    Require(included.Any(window => window.Handle == handle),
-                        $"revealed settings appear when that option is on (option {showTaskbarButton}, cycle {cycle}); "
-                        + $"ownWindows={ownWindows.Any(window => window.Handle == handle)} "
-                        + $"titleLength={titleLength} iconic={NativeMethods.IsIconic(handle)} "
-                        + $"onCurrent={onCurrent?.ToString() ?? "unknown"} cloaked={cloaked} cloak=0x{cloakFlags:X} "
-                        + $"desktop={VirtualDesktop.GetId(handle):N}");
+                    Require(WindowEnumerator.GetAltTabWindows(new WindowQuery
+                        {
+                            IncludeHidden = true,
+                            IncludeSettingsWindow = true,
+                            SettingsWindow = handle,
+                        }).Any(window => window.Handle == handle),
+                        $"revealed settings appear when that option is on (option {showTaskbarButton}, cycle {cycle})");
 
                     settings.SettingsWindowBounds = form.Bounds;
                     form.Close();
